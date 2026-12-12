@@ -15,6 +15,12 @@ use egui::{CentralPanel, SidePanel, TopBottomPanel};
 use image::RgbaImage;
 use std::path::PathBuf;
 
+const DEFAULT_MODEL_PATH: &str = "models/rmbg-1.4.onnx";
+const DEFAULT_MODEL_URL: &str = concat!(
+    "https://huggingface.co",
+    "/briaai/RMBG-1.4/resolve/main/onnx/model.onnx"
+);
+
 pub struct SpriteCutterApp {
     cmd_tx: Sender<WorkerCommand>,
     evt_rx: Receiver<WorkerEvent>,
@@ -24,6 +30,7 @@ pub struct SpriteCutterApp {
     latest_sprite: Option<RgbaImage>,
     job_counter: u64,
     is_busy: bool,
+    download_progress: Option<f32>,
     status_message: String,
 }
 
@@ -31,12 +38,19 @@ impl SpriteCutterApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let (cmd_tx, evt_rx) = spawn_worker(cc.egui_ctx.clone());
 
-        let default_model = PathBuf::from("models/rmbg-1.4.onnx");
-        let status_message = if default_model.exists() {
+        let default_model = PathBuf::from(DEFAULT_MODEL_PATH);
+        let (status_message, download_progress) = if default_model.exists() {
             let _ = cmd_tx.send(WorkerCommand::LoadModel(default_model));
-            "Загрузка models/rmbg-1.4.onnx...".to_string()
+            ("Загрузка models/rmbg-1.4.onnx...".to_string(), None)
         } else {
-            "Модель не найдена. Укажите путь к .onnx файлу.".to_string()
+            let _ = cmd_tx.send(WorkerCommand::DownloadAndLoadModel {
+                url: DEFAULT_MODEL_URL.to_string(),
+                dest_path: default_model,
+            });
+            (
+                "Скачивание модели RMBG-1.4 (~176 МБ)...".to_string(),
+                Some(0.0),
+            )
         };
 
         Self {
@@ -48,6 +62,7 @@ impl SpriteCutterApp {
             latest_sprite: None,
             job_counter: 0,
             is_busy: false,
+            download_progress,
             status_message,
         }
     }
@@ -102,11 +117,18 @@ impl SpriteCutterApp {
     fn poll_worker_events(&mut self, ctx: &egui::Context) {
         while let Ok(event) = self.evt_rx.try_recv() {
             match event {
+                WorkerEvent::ModelDownloadProgress(progress) => {
+                    self.download_progress = Some(progress);
+                    self.status_message =
+                        format!("Скачивание модели: {}%", (progress * 100.0) as u32);
+                }
                 WorkerEvent::ModelReady => {
+                    self.download_progress = None;
                     self.status_message = "Модель готова к работе".into();
                 }
                 WorkerEvent::ModelError(err) => {
                     self.is_busy = false;
+                    self.download_progress = None;
                     self.status_message = format!("Ошибка модели: {err}");
                 }
                 WorkerEvent::SegmentationDone { job_id, raw_mask } => {
@@ -154,7 +176,7 @@ impl eframe::App for SpriteCutterApp {
             match show_toolbar(
                 ui,
                 self.latest_sprite.is_some(),
-                self.is_busy,
+                self.is_busy || self.download_progress.is_some(),
                 can_undo,
                 can_redo,
             ) {
@@ -218,6 +240,7 @@ impl eframe::App for SpriteCutterApp {
                     ui,
                     &mut self.settings,
                     self.canvas.sprite_size,
+                    self.download_progress,
                     &self.status_message,
                 ) {
                     self.trigger_post_processing();

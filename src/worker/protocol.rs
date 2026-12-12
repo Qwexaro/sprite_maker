@@ -4,6 +4,10 @@ use std::path::PathBuf;
 
 pub enum WorkerCommand {
     LoadModel(PathBuf),
+    DownloadAndLoadModel {
+        url: String,
+        dest_path: PathBuf,
+    },
     RunSegmentation {
         job_id: u64,
         image: DynamicImage,
@@ -17,6 +21,7 @@ pub enum WorkerCommand {
 }
 
 pub enum WorkerEvent {
+    ModelDownloadProgress(f32),
     ModelReady,
     ModelError(String),
     SegmentationDone { job_id: u64, raw_mask: GrayImage },

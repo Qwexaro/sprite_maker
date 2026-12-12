@@ -5,6 +5,7 @@ pub fn show_sidebar(
     ui: &mut Ui,
     settings: &mut ProcessingSettings,
     sprite_size: [usize; 2],
+    download_progress: Option<f32>,
     status_msg: &str,
 ) -> bool {
     let mut changed = false;
@@ -43,7 +44,7 @@ pub fn show_sidebar(
     ui.heading("Информация");
     if sprite_size[0] > 0 {
         ui.label(format!(
-            "Размер спрайта: {} × {} px",
+            "Размер спрайта: {} x {} px",
             sprite_size[0], sprite_size[1]
         ));
     } else {
@@ -52,6 +53,13 @@ pub fn show_sidebar(
 
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
         ui.separator();
+        if let Some(progress) = download_progress {
+            ui.add(
+                egui::ProgressBar::new(progress)
+                    .show_percentage()
+                    .animate(true),
+            );
+        }
         ui.label(status_msg);
     });
 
