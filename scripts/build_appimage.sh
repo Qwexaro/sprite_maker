@@ -15,7 +15,7 @@ echo "2. Подготовка структуры AppDir..."
 rm -rf AppDir
 mkdir -p AppDir/usr/bin
 mkdir -p AppDir/usr/lib
-mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
+mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps
 mkdir -p AppDir/usr/share/applications
 mkdir -p AppDir/usr/share/metainfo
 
@@ -41,34 +41,10 @@ ldd "target/release/${BIN_NAME}" | awk '/=> \// {print $3}' | while read -r lib;
     esac
 done
 
-python3 - << 'EOF'
-import zlib, struct
-
-w, h = 256, 256
-raw = bytearray()
-for y in range(h):
-    raw.append(0)
-    for x in range(w):
-        nx, ny = (x / w) * 2 - 1, (y / h) * 2 - 1
-        if max(abs(nx), abs(ny)) > 0.92:
-            raw.extend((0, 0, 0, 0))
-        elif (nx * nx + ny * ny) ** 0.5 < 0.48:
-            raw.extend((56, 189, 248, 255))
-        elif ((x // 32) + (y // 32)) % 2 == 0:
-            raw.extend((210, 215, 225, 255))
-        else:
-            raw.extend((45, 52, 66, 255))
-
-def chunk(tag, data):
-    return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
-
-png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b"")
-with open("AppDir/sprite-maker.png", "wb") as f:
-    f.write(png)
-EOF
-
-cp "AppDir/${APP_ID}.png" AppDir/.DirIcon
-cp "AppDir/${APP_ID}.png" "AppDir/usr/share/icons/hicolor/256x256/apps/${APP_ID}.png"
+# Копирование векторной SVG-иконки
+cp assets/icon.svg "AppDir/${APP_ID}.svg"
+cp assets/icon.svg AppDir/.DirIcon
+cp assets/icon.svg "AppDir/usr/share/icons/hicolor/scalable/apps/${APP_ID}.svg"
 
 cat << EOF > "AppDir/${APP_ID}.desktop"
 [Desktop Entry]

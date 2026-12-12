@@ -40,44 +40,26 @@ fn main() -> eframe::Result<()> {
 }
 
 fn generate_app_icon() -> egui::IconData {
-    let size = 64u32;
-    let mut rgba = vec![0u8; (size * size * 4) as usize];
+    let svg_bytes = include_bytes!("../assets/icon.svg");
+    let tree = resvg::usvg::Tree::from_data(
+        svg_bytes,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .expect("Не удалось разобрать assets/icon.svg");
 
-    for y in 0..size {
-        for x in 0..size {
-            let idx = ((y * size + x) * 4) as usize;
-            let nx = (x as f32 / size as f32) * 2.0 - 1.0;
-            let ny = (y as f32 / size as f32) * 2.0 - 1.0;
+    let size = 128u32;
+    let mut pixmap =
+        resvg::tiny_skia::Pixmap::new(size, size).expect("Не удалось выделить буфер для иконки");
 
-            let corner = nx.abs().max(ny.abs());
-            if corner > 0.92 {
-                continue;
-            }
+    let sx = size as f32 / tree.size().width();
+    let sy = size as f32 / tree.size().height();
+    let transform = resvg::tiny_skia::Transform::from_scale(sx, sy);
 
-            let is_checker = ((x / 8) + (y / 8)) % 2 == 0;
-            let dist_center = (nx * nx + ny * ny).sqrt();
-
-            if dist_center < 0.48 {
-                rgba[idx] = 56;
-                rgba[idx + 1] = 189;
-                rgba[idx + 2] = 248;
-                rgba[idx + 3] = 255;
-            } else if is_checker {
-                rgba[idx] = 210;
-                rgba[idx + 1] = 215;
-                rgba[idx + 2] = 225;
-                rgba[idx + 3] = 255;
-            } else {
-                rgba[idx] = 45;
-                rgba[idx + 1] = 52;
-                rgba[idx + 2] = 66;
-                rgba[idx + 3] = 255;
-            }
-        }
-    }
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
 
     egui::IconData {
-        rgba,
+        rgba: pixmap.take(),
         width: size,
         height: size,
     }
