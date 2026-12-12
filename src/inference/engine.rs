@@ -1,11 +1,12 @@
 use super::{
-    BackgroundSegmenter,
     tensor_ops::{image_to_tensor, tensor_to_mask},
+    BackgroundSegmenter,
 };
-use anyhow::{Context, Result, anyhow};
+use anyhow::{anyhow, Context, Result};
 use image::{DynamicImage, GrayImage};
 use ort::{
-    session::{Session, builder::GraphOptimizationLevel},
+    ep::CPU,
+    session::{builder::GraphOptimizationLevel, Session},
     value::Tensor,
 };
 use std::path::Path;
@@ -24,9 +25,11 @@ impl OnnxSegmenter {
             .map_err(|e| anyhow!("{e}"))?
             .with_optimization_level(GraphOptimizationLevel::Level3)
             .map_err(|e| anyhow!("{e}"))?
-            .with_intra_threads(4)
+            .with_intra_threads(2)
             .map_err(|e| anyhow!("{e}"))?
             .with_memory_pattern(false)
+            .map_err(|e| anyhow!("{e}"))?
+            .with_execution_providers([CPU::default().with_arena_allocator(false).build()])
             .map_err(|e| anyhow!("{e}"))?
             .commit_from_file(path)
             .map_err(|e| anyhow!("{e}"))
