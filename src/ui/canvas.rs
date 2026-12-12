@@ -1,3 +1,4 @@
+use super::theme::ThemePalette;
 use egui::{Color32, ColorImage, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Ui, Vec2};
 use image::RgbaImage;
 
@@ -34,7 +35,7 @@ impl CanvasState {
         self.pan = Vec2::ZERO;
     }
 
-    pub fn show(&mut self, ui: &mut Ui) {
+    pub fn show(&mut self, ui: &mut Ui, palette: &ThemePalette, is_downloading_model: bool) {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::drag());
 
         if response.hovered() {
@@ -50,8 +51,7 @@ impl CanvasState {
         }
 
         let painter = ui.painter_at(rect);
-
-        draw_workspace_background(&painter, rect);
+        draw_workspace_background(&painter, rect, palette);
 
         if let Some(tex) = &self.texture {
             let img_size =
@@ -59,7 +59,7 @@ impl CanvasState {
             let center = rect.center() + self.pan;
             let img_rect = Rect::from_center_size(center, img_size);
 
-            draw_checkerboard(&painter, img_rect);
+            draw_checkerboard(&painter, img_rect, palette);
 
             painter.image(
                 tex.id(),
@@ -67,9 +67,9 @@ impl CanvasState {
                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                 Color32::WHITE,
             );
-            painter.rect_stroke(img_rect, 0.0, Stroke::new(1.0_f32, Color32::from_gray(95)));
+            painter.rect_stroke(img_rect, 0.0, Stroke::new(1.0_f32, palette.image_border));
         } else {
-            draw_empty_state(&painter, rect);
+            draw_empty_state(&painter, rect, palette, is_downloading_model);
         }
 
         let is_hovering_file = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
@@ -77,23 +77,27 @@ impl CanvasState {
             painter.rect_filled(
                 rect,
                 0.0,
-                Color32::from_rgba_unmultiplied(56, 189, 248, 35),
+                Color32::from_rgba_unmultiplied(
+                    palette.accent.r(),
+                    palette.accent.g(),
+                    palette.accent.b(),
+                    35,
+                ),
             );
             painter.rect_stroke(
                 rect.shrink(4.0),
                 8.0,
-                Stroke::new(2.5_f32, Color32::from_rgb(56, 189, 248)),
+                Stroke::new(2.5_f32, palette.accent),
             );
         }
     }
 }
 
-fn draw_workspace_background(painter: &egui::Painter, rect: Rect) {
-    painter.rect_filled(rect, 0.0, Color32::from_rgb(22, 24, 29));
+fn draw_workspace_background(painter: &egui::Painter, rect: Rect, palette: &ThemePalette) {
+    painter.rect_filled(rect, 0.0, palette.canvas_bg);
 
     let grid_step = 32.0;
-    let line_color = Color32::from_rgba_unmultiplied(255, 255, 255, 8);
-    let stroke = Stroke::new(1.0_f32, line_color);
+    let stroke = Stroke::new(1.0_f32, palette.grid_line);
 
     let mut x = rect.min.x;
     while x <= rect.max.x {
@@ -108,39 +112,53 @@ fn draw_workspace_background(painter: &egui::Painter, rect: Rect) {
     }
 }
 
-fn draw_empty_state(painter: &egui::Painter, rect: Rect) {
-    let card_size = Vec2::new(420.0, 140.0);
-    let card_rect = Rect::from_center_size(rect.center(), card_size);
+fn draw_empty_state(
+    painter: &egui::Painter,
+    rect: Rect,
+    palette: &ThemePalette,
+    is_downloading_model: bool,
+) {
+    let card_w = 440.0_f32.min(rect.width() - 32.0).max(240.0);
+    let card_rect = Rect::from_center_size(rect.center(), Vec2::new(card_w, 136.0));
 
-    painter.rect_filled(card_rect, 12.0, Color32::from_rgb(30, 33, 40));
+    painter.rect_filled(card_rect, 12.0, palette.card_bg);
     painter.rect_stroke(
         card_rect,
         12.0,
-        Stroke::new(1.5_f32, Color32::from_rgb(65, 72, 88)),
+        Stroke::new(1.5_f32, palette.card_border),
     );
 
+    let title = if is_downloading_model {
+        "Подготовка нейросети RMBG-1.4..."
+    } else {
+        "Перетащите фото сюда или нажмите Ctrl+V"
+    };
+
+    let subtitle = if is_downloading_model {
+        "Загрузка весов (~176 МБ) выполняется один раз при первом запуске"
+    } else {
+        "Поддерживаются PNG, JPG, JPEG, WEBP"
+    };
+
     painter.text(
-        rect.center() - Vec2::new(0.0, 16.0),
+        rect.center() - Vec2::new(0.0, 14.0),
         egui::Align2::CENTER_CENTER,
-        "Перетащите изображение в это окно",
-        egui::FontId::proportional(18.0),
-        Color32::from_gray(230),
+        title,
+        egui::FontId::proportional(16.0),
+        palette.text_primary,
     );
     painter.text(
-        rect.center() + Vec2::new(0.0, 18.0),
+        rect.center() + Vec2::new(0.0, 16.0),
         egui::Align2::CENTER_CENTER,
-        "Поддерживаются форматы PNG, JPG, JPEG, WEBP",
-        egui::FontId::proportional(13.0),
-        Color32::from_gray(145),
+        subtitle,
+        egui::FontId::proportional(12.5),
+        palette.text_secondary,
     );
 }
 
-fn draw_checkerboard(painter: &egui::Painter, rect: Rect) {
+fn draw_checkerboard(painter: &egui::Painter, rect: Rect, palette: &ThemePalette) {
     let tile = 16.0;
-    let c1 = Color32::from_gray(200);
-    let c2 = Color32::from_gray(240);
-
-    painter.rect_filled(rect, 0.0, c1);
+    painter.rect_filled(rect, 0.0, palette.checker_light);
 
     let cols = (rect.width() / tile).ceil() as i32;
     let rows = (rect.height() / tile).ceil() as i32;
@@ -153,7 +171,7 @@ fn draw_checkerboard(painter: &egui::Painter, rect: Rect) {
                     (min.x + tile).min(rect.max.x),
                     (min.y + tile).min(rect.max.y),
                 );
-                painter.rect_filled(Rect::from_min_max(min, max), 0.0, c2);
+                painter.rect_filled(Rect::from_min_max(min, max), 0.0, palette.checker_dark);
             }
         }
     }

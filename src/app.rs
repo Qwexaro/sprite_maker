@@ -2,7 +2,8 @@ use crate::{
     domain::{ProcessingSettings, Project},
     ui::{
         canvas::CanvasState,
-        sidebar::show_sidebar,
+        sidebar::show_settings_panel,
+        theme::AppTheme,
         toolbar::{show_toolbar, ToolbarAction},
     },
     worker::{
@@ -27,6 +28,7 @@ pub struct SpriteCutterApp {
     project: Option<Project>,
     settings: ProcessingSettings,
     canvas: CanvasState,
+    theme: AppTheme,
     latest_sprite: Option<RgbaImage>,
     job_counter: u64,
     is_busy: bool,
@@ -36,21 +38,21 @@ pub struct SpriteCutterApp {
 
 impl SpriteCutterApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let theme = AppTheme::Dark;
+        theme.apply(&cc.egui_ctx);
+
         let (cmd_tx, evt_rx) = spawn_worker(cc.egui_ctx.clone());
 
         let default_model = PathBuf::from(DEFAULT_MODEL_PATH);
         let (status_message, download_progress) = if default_model.exists() {
             let _ = cmd_tx.send(WorkerCommand::LoadModel(default_model));
-            ("Загрузка models/rmbg-1.4.onnx...".to_string(), None)
+            ("Загрузка модели...".to_string(), None)
         } else {
             let _ = cmd_tx.send(WorkerCommand::DownloadAndLoadModel {
                 url: DEFAULT_MODEL_URL.to_string(),
                 dest_path: default_model,
             });
-            (
-                "Скачивание модели RMBG-1.4 (~176 МБ)...".to_string(),
-                Some(0.0),
-            )
+            ("Скачивание модели RMBG-1.4...".to_string(), Some(0.0))
         };
 
         Self {
@@ -59,6 +61,7 @@ impl SpriteCutterApp {
             project: None,
             settings: ProcessingSettings::default(),
             canvas: CanvasState::default(),
+            theme,
             latest_sprite: None,
             job_counter: 0,
             is_busy: false,
@@ -95,7 +98,7 @@ impl SpriteCutterApp {
         match image::load_from_memory(bytes) {
             Ok(img) => self.start_segmentation(Some(PathBuf::from(name)), img),
             Err(e) => {
-                self.status_message = format!("Ошибка чтения перетащенного фото: {e}");
+                self.status_message = format!("Ошибка чтения файла: {e}");
             }
         }
     }
@@ -115,7 +118,7 @@ impl SpriteCutterApp {
                 }
             }
             Err(e) => {
-                self.status_message = format!("В буфере обмена нет изображения: {e}");
+                self.status_message = format!("В буфере нет изображения: {e}");
             }
         }
     }
@@ -198,11 +201,6 @@ impl SpriteCutterApp {
                 self.open_image_file(path);
             } else if let Some(bytes) = file.bytes {
                 self.open_image_bytes(file.name, &bytes);
-            } else {
-                self.status_message = format!(
-                    "DnD: получено событие без данных (name='{}', mime='{}')",
-                    file.name, file.mime
-                );
             }
         }
     }
@@ -213,7 +211,9 @@ impl eframe::App for SpriteCutterApp {
         self.poll_worker_events(ctx);
         self.handle_drag_and_drop(ctx);
 
-        if !self.is_busy && self.download_progress.is_none() {
+        let is_downloading = self.download_progress.is_some();
+
+        if !self.is_busy && !is_downloading {
             if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::V)) {
                 self.paste_from_clipboard();
             }
@@ -233,87 +233,124 @@ impl eframe::App for SpriteCutterApp {
             }
         }
 
+        let palette = self.theme.palette();
         let (can_undo, can_redo) = self
             .project
             .as_ref()
             .map(|p| (p.can_undo(), p.can_redo()))
             .unwrap_or((false, false));
 
-        TopBottomPanel::top("toolbar").show(ctx, |ui| {
-            match show_toolbar(
-                ui,
-                self.latest_sprite.is_some(),
-                self.is_busy || self.download_progress.is_some(),
-                can_undo,
-                can_redo,
-            ) {
-                ToolbarAction::OpenImage => {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Изображения", &["png", "jpg", "jpeg", "webp"])
-                        .pick_file()
-                    {
-                        self.open_image_file(path);
-                    }
-                }
-                ToolbarAction::LoadModel => {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("ONNX Model", &["onnx"])
-                        .pick_file()
-                    {
-                        self.status_message = "Загрузка модели...".into();
-                        let _ = self.cmd_tx.send(WorkerCommand::LoadModel(path));
-                    }
-                }
-                ToolbarAction::Undo => {
-                    if let Some(proj) = &mut self.project {
-                        if proj.undo() {
-                            self.trigger_post_processing();
-                        }
-                    }
-                }
-                ToolbarAction::Redo => {
-                    if let Some(proj) = &mut self.project {
-                        if proj.redo() {
-                            self.trigger_post_processing();
-                        }
-                    }
-                }
-                ToolbarAction::SaveSprite => {
-                    if let Some(sprite) = &self.latest_sprite {
-                        let default_name = self.suggested_export_name();
+        TopBottomPanel::top("toolbar")
+            .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(8.0))
+            .show(ctx, |ui| {
+                match show_toolbar(
+                    ui,
+                    self.theme,
+                    &palette,
+                    self.latest_sprite.is_some(),
+                    self.is_busy,
+                    can_undo,
+                    can_redo,
+                ) {
+                    ToolbarAction::OpenImage => {
                         if let Some(path) = rfd::FileDialog::new()
-                            .set_file_name(&default_name)
-                            .add_filter("PNG Image", &["png"])
-                            .save_file()
+                            .add_filter("Изображения", &["png", "jpg", "jpeg", "webp"])
+                            .pick_file()
                         {
-                            if let Err(e) = sprite.save(&path) {
-                                self.status_message = format!("Ошибка сохранения: {e}");
-                            } else {
-                                self.status_message = "Спрайт успешно сохранен!".into();
+                            self.open_image_file(path);
+                        }
+                    }
+                    ToolbarAction::PasteClipboard => self.paste_from_clipboard(),
+                    ToolbarAction::LoadModel => {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("ONNX Model", &["onnx"])
+                            .pick_file()
+                        {
+                            self.status_message = "Загрузка модели...".into();
+                            let _ = self.cmd_tx.send(WorkerCommand::LoadModel(path));
+                        }
+                    }
+                    ToolbarAction::Undo => {
+                        if let Some(proj) = &mut self.project {
+                            if proj.undo() {
+                                self.trigger_post_processing();
                             }
                         }
                     }
-                }
-                ToolbarAction::ResetView => self.canvas.reset_view(),
-                ToolbarAction::None => {}
-            }
-        });
-        SidePanel::right("settings_panel")
-            .resizable(false)
-            .default_width(260.0)
-            .show(ctx, |ui| {
-                if show_sidebar(
-                    ui,
-                    &mut self.settings,
-                    self.canvas.sprite_size,
-                    self.download_progress,
-                    &self.status_message,
-                ) {
-                    self.trigger_post_processing();
+                    ToolbarAction::Redo => {
+                        if let Some(proj) = &mut self.project {
+                            if proj.redo() {
+                                self.trigger_post_processing();
+                            }
+                        }
+                    }
+                    ToolbarAction::SaveSprite => {
+                        if let Some(sprite) = &self.latest_sprite {
+                            let default_name = self.suggested_export_name();
+                            if let Some(path) = rfd::FileDialog::new()
+                                .set_file_name(&default_name)
+                                .add_filter("PNG Image", &["png"])
+                                .save_file()
+                            {
+                                if let Err(e) = sprite.save(&path) {
+                                    self.status_message = format!("Ошибка сохранения: {e}");
+                                } else {
+                                    self.status_message = "Спрайт успешно сохранен!".into();
+                                }
+                            }
+                        }
+                    }
+                    ToolbarAction::ResetView => self.canvas.reset_view(),
+                    ToolbarAction::ToggleTheme => {
+                        self.theme = self.theme.toggle();
+                        self.theme.apply(ctx);
+                    }
+                    ToolbarAction::None => {}
                 }
             });
-        CentralPanel::default().show(ctx, |ui| {
-            self.canvas.show(ui);
-        });
+        // Адаптивный брейкпоинт: < 760px -> нижняя панель, >= 760px -> боковая панель справа
+        let is_compact = ctx.screen_rect().width() < 760.0;
+        if is_compact {
+            TopBottomPanel::bottom("settings_bottom_panel")
+                .resizable(false)
+                .min_height(185.0)
+                .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(10.0))
+                .show(ctx, |ui| {
+                    if show_settings_panel(
+                        ui,
+                        &palette,
+                        &mut self.settings,
+                        self.canvas.sprite_size,
+                        self.download_progress,
+                        &self.status_message,
+                        true,
+                    ) {
+                        self.trigger_post_processing();
+                    }
+                });
+        } else {
+            SidePanel::right("settings_side_panel")
+                .resizable(false)
+                .default_width(270.0)
+                .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(12.0))
+                .show(ctx, |ui| {
+                    if show_settings_panel(
+                        ui,
+                        &palette,
+                        &mut self.settings,
+                        self.canvas.sprite_size,
+                        self.download_progress,
+                        &self.status_message,
+                        false,
+                    ) {
+                        self.trigger_post_processing();
+                    }
+                });
+        }
+        CentralPanel::default()
+            .frame(egui::Frame::none())
+            .show(ctx, |ui| {
+                self.canvas.show(ui, &palette, is_downloading);
+            });
     }
 }
