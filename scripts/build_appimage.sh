@@ -16,6 +16,7 @@ mkdir -p AppDir/usr/bin
 mkdir -p AppDir/usr/lib
 mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
 mkdir -p AppDir/usr/share/applications
+mkdir -p AppDir/usr/share/metainfo
 
 cp "target/release/${BIN_NAME}" "AppDir/usr/bin/${APP_NAME}"
 chmod +x "AppDir/usr/bin/${APP_NAME}"
@@ -80,6 +81,25 @@ Categories=Graphics;2DGraphics;
 Terminal=false
 EOF
 cp "AppDir/${APP_ID}.desktop" AppDir/usr/share/applications/
+
+cat << 'EOF' > "AppDir/usr/share/metainfo/${APP_ID}.appdata.xml"
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.qwexaro.sprite_maker</id>
+  <name>SpriteMaker</name>
+  <summary>AI Background Remover &amp; Sprite Generator</summary>
+  <developer id="io.github.qwexaro">
+    <name>Qwexaro</name>
+  </developer>
+  <metadata_license>Unlicense</metadata_license>
+  <project_license>Unlicense</project_license>
+  <description>
+    <p>Fast desktop AI background remover and transparent PNG sprite generator written in Rust.</p>
+  </description>
+  <launchable type="desktop-id">sprite-maker.desktop</launchable>
+  <url type="homepage">https://github.com</url>
+</component>
+EOF
 
 printf '#!/usr/bin/env bash\n' > AppDir/AppRun
 cat << 'EOF' >> AppDir/AppRun
