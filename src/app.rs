@@ -12,7 +12,7 @@ use crate::{
 };
 use crossbeam_channel::{Receiver, Sender};
 use egui::{CentralPanel, SidePanel, TopBottomPanel};
-use image::RgbaImage;
+use image::{DynamicImage, RgbaImage};
 use std::path::PathBuf;
 
 const DEFAULT_MODEL_PATH: &str = "models/rmbg-1.4.onnx";
@@ -72,19 +72,50 @@ impl SpriteCutterApp {
         self.job_counter
     }
 
+    fn start_segmentation(&mut self, source_path: Option<PathBuf>, img: DynamicImage) {
+        let job_id = self.next_job_id();
+        self.is_busy = true;
+        self.status_message = "Удаление фона нейросетью...".into();
+        self.project = Some(Project::new(source_path, img.clone()));
+        let _ = self
+            .cmd_tx
+            .send(WorkerCommand::RunSegmentation { job_id, image: img });
+    }
+
     fn open_image_file(&mut self, path: PathBuf) {
         match image::open(&path) {
-            Ok(img) => {
-                let job_id = self.next_job_id();
-                self.is_busy = true;
-                self.status_message = "Удаление фона нейросетью...".into();
-                self.project = Some(Project::new(Some(path), img.clone()));
-                let _ = self
-                    .cmd_tx
-                    .send(WorkerCommand::RunSegmentation { job_id, image: img });
-            }
+            Ok(img) => self.start_segmentation(Some(path), img),
             Err(e) => {
                 self.status_message = format!("Ошибка открытия фото: {e}");
+            }
+        }
+    }
+
+    fn open_image_bytes(&mut self, name: String, bytes: &[u8]) {
+        match image::load_from_memory(bytes) {
+            Ok(img) => self.start_segmentation(Some(PathBuf::from(name)), img),
+            Err(e) => {
+                self.status_message = format!("Ошибка чтения перетащенного фото: {e}");
+            }
+        }
+    }
+
+    fn paste_from_clipboard(&mut self) {
+        match arboard::Clipboard::new().and_then(|mut cb| cb.get_image()) {
+            Ok(img_data) => {
+                if let Some(rgba) = RgbaImage::from_raw(
+                    img_data.width as u32,
+                    img_data.height as u32,
+                    img_data.bytes.into_owned(),
+                ) {
+                    self.start_segmentation(
+                        Some(PathBuf::from("clipboard.png")),
+                        DynamicImage::ImageRgba8(rgba),
+                    );
+                }
+            }
+            Err(e) => {
+                self.status_message = format!("В буфере обмена нет изображения: {e}");
             }
         }
     }
@@ -154,16 +185,52 @@ impl SpriteCutterApp {
             }
         }
     }
+
+    fn handle_drag_and_drop(&mut self, ctx: &egui::Context) {
+        let hovered_count = ctx.input(|i| i.raw.hovered_files.len());
+        if hovered_count > 0 {
+            self.status_message = format!("Отпустите файл для загрузки ({hovered_count})...");
+        }
+
+        let dropped_files = ctx.input(|i| i.raw.dropped_files.clone());
+        if let Some(file) = dropped_files.into_iter().next() {
+            if let Some(path) = file.path {
+                self.open_image_file(path);
+            } else if let Some(bytes) = file.bytes {
+                self.open_image_bytes(file.name, &bytes);
+            } else {
+                self.status_message = format!(
+                    "DnD: получено событие без данных (name='{}', mime='{}')",
+                    file.name, file.mime
+                );
+            }
+        }
+    }
 }
 
 impl eframe::App for SpriteCutterApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_worker_events(ctx);
+        self.handle_drag_and_drop(ctx);
 
-        if let Some(dropped_path) =
-            ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
-        {
-            self.open_image_file(dropped_path);
+        if !self.is_busy && self.download_progress.is_none() {
+            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::V)) {
+                self.paste_from_clipboard();
+            }
+            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) {
+                if let Some(proj) = &mut self.project {
+                    if proj.undo() {
+                        self.trigger_post_processing();
+                    }
+                }
+            }
+            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Y)) {
+                if let Some(proj) = &mut self.project {
+                    if proj.redo() {
+                        self.trigger_post_processing();
+                    }
+                }
+            }
         }
 
         let (can_undo, can_redo) = self
@@ -231,7 +298,6 @@ impl eframe::App for SpriteCutterApp {
                 ToolbarAction::None => {}
             }
         });
-
         SidePanel::right("settings_panel")
             .resizable(false)
             .default_width(260.0)
@@ -246,7 +312,6 @@ impl eframe::App for SpriteCutterApp {
                     self.trigger_post_processing();
                 }
             });
-
         CentralPanel::default().show(ctx, |ui| {
             self.canvas.show(ui);
         });

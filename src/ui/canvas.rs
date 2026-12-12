@@ -14,11 +14,10 @@ impl Default for CanvasState {
             zoom: 1.0,
             pan: Vec2::ZERO,
             texture: None,
-            sprite_size: [0, 0]
+            sprite_size: [0, 0],
         }
     }
 }
-
 
 impl CanvasState {
     pub fn update_texture(&mut self, ctx: &egui::Context, rgba: &RgbaImage) {
@@ -51,10 +50,12 @@ impl CanvasState {
         }
 
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, Color32::from_gray(28));
+
+        draw_workspace_background(&painter, rect);
 
         if let Some(tex) = &self.texture {
-            let img_size = Vec2::new(self.sprite_size[0] as f32, self.sprite_size[1] as f32) * self.zoom;
+            let img_size =
+                Vec2::new(self.sprite_size[0] as f32, self.sprite_size[1] as f32) * self.zoom;
             let center = rect.center() + self.pan;
             let img_rect = Rect::from_center_size(center, img_size);
 
@@ -66,17 +67,72 @@ impl CanvasState {
                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                 Color32::WHITE,
             );
-            painter.rect_stroke(img_rect, 0.0, Stroke::new(1.0_f32, Color32::from_gray(90)));
+            painter.rect_stroke(img_rect, 0.0, Stroke::new(1.0_f32, Color32::from_gray(95)));
         } else {
-            painter.text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                "Перетащите фото сюда или нажмите «Открыть фото»",
-                egui::FontId::proportional(18.0),
-                Color32::from_gray(150),
+            draw_empty_state(&painter, rect);
+        }
+
+        let is_hovering_file = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+        if is_hovering_file {
+            painter.rect_filled(
+                rect,
+                0.0,
+                Color32::from_rgba_unmultiplied(56, 189, 248, 35),
+            );
+            painter.rect_stroke(
+                rect.shrink(4.0),
+                8.0,
+                Stroke::new(2.5_f32, Color32::from_rgb(56, 189, 248)),
             );
         }
     }
+}
+
+fn draw_workspace_background(painter: &egui::Painter, rect: Rect) {
+    painter.rect_filled(rect, 0.0, Color32::from_rgb(22, 24, 29));
+
+    let grid_step = 32.0;
+    let line_color = Color32::from_rgba_unmultiplied(255, 255, 255, 8);
+    let stroke = Stroke::new(1.0_f32, line_color);
+
+    let mut x = rect.min.x;
+    while x <= rect.max.x {
+        painter.line_segment([Pos2::new(x, rect.min.y), Pos2::new(x, rect.max.y)], stroke);
+        x += grid_step;
+    }
+
+    let mut y = rect.min.y;
+    while y <= rect.max.y {
+        painter.line_segment([Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)], stroke);
+        y += grid_step;
+    }
+}
+
+fn draw_empty_state(painter: &egui::Painter, rect: Rect) {
+    let card_size = Vec2::new(420.0, 140.0);
+    let card_rect = Rect::from_center_size(rect.center(), card_size);
+
+    painter.rect_filled(card_rect, 12.0, Color32::from_rgb(30, 33, 40));
+    painter.rect_stroke(
+        card_rect,
+        12.0,
+        Stroke::new(1.5_f32, Color32::from_rgb(65, 72, 88)),
+    );
+
+    painter.text(
+        rect.center() - Vec2::new(0.0, 16.0),
+        egui::Align2::CENTER_CENTER,
+        "Перетащите изображение в это окно",
+        egui::FontId::proportional(18.0),
+        Color32::from_gray(230),
+    );
+    painter.text(
+        rect.center() + Vec2::new(0.0, 18.0),
+        egui::Align2::CENTER_CENTER,
+        "Поддерживаются форматы PNG, JPG, JPEG, WEBP",
+        egui::FontId::proportional(13.0),
+        Color32::from_gray(145),
+    );
 }
 
 fn draw_checkerboard(painter: &egui::Painter, rect: Rect) {

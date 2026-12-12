@@ -29,3 +29,9 @@ rustc-ice-*.txt
 /target
 
 models/*
+
+AppDir/
+
+*.AppImage
+
+*.AppImage.zsync
