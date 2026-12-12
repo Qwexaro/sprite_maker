@@ -4,6 +4,12 @@ on:
 push:
 tags:
 - 'v*'
+workflow_dispatch:
+inputs:
+tag:
+description: 'Release tag (e.g. v0.1.4)'
+required: true
+default: 'v0.1.4'
 
 permissions:
 contents: write
@@ -37,7 +43,8 @@ steps:
 - name: Checkout repository
 shell: bash
 run: |
-git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@https://github.com{GITHUB_REPOSITORY}.git" .
+TARGET_REF="${{ github.event.inputs.tag || github.ref_name }}"
+git clone --depth 1 --branch "${TARGET_REF}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@https://github.com{GITHUB_REPOSITORY}.git" .
 
 - name: Install Linux system dependencies
 if: matrix.os == 'ubuntu-latest'
@@ -90,6 +97,7 @@ Copy-Item README.md dist\
 - name: Upload artifact to GitHub Release
 uses: softprops/action-gh-release@v2
 with:
+tag_name: ${{ github.event.inputs.tag || github.ref_name }}
 fail_on_unmatched_files: false
 files: |
 ${{ matrix.asset_name }}.tar.gz
