@@ -8,9 +8,6 @@ tags:
 permissions:
 contents: write
 
-env:
-GIT_DEFAULT_HASH: sha256
-
 jobs:
 build:
 name: Build (${{ matrix.target }})
@@ -38,9 +35,9 @@ archive: tar.gz
 
 steps:
 - name: Checkout repository
-uses: actions/checkout@v4
-with:
-ref: ${{ github.ref }}
+shell: bash
+run: |
+git clone --depth 1 --branch "${GITHUB_REF_NAME}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@https://github.com{GITHUB_REPOSITORY}.git" .
 
 - name: Install Linux system dependencies
 if: matrix.os == 'ubuntu-latest'
