@@ -15,6 +15,7 @@ echo "2. Подготовка структуры AppDir..."
 rm -rf AppDir
 mkdir -p AppDir/usr/bin
 mkdir -p AppDir/usr/lib
+mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
 mkdir -p AppDir/usr/share/icons/hicolor/scalable/apps
 mkdir -p AppDir/usr/share/applications
 mkdir -p AppDir/usr/share/metainfo
@@ -41,9 +42,9 @@ ldd "target/release/${BIN_NAME}" | awk '/=> \// {print $3}' | while read -r lib;
     esac
 done
 
-# Копирование векторной SVG-иконки
-cp assets/icon.svg "AppDir/${APP_ID}.svg"
-cp assets/icon.svg AppDir/.DirIcon
+# Конвертация SVG в PNG 256x256 для .DirIcon и сохранение векторного SVG
+rsvg-convert -w 256 -h 256 assets/icon.svg -o "AppDir/${APP_ID}.png"
+cp "AppDir/${APP_ID}.png" "AppDir/usr/share/icons/hicolor/256x256/apps/${APP_ID}.png"
 cp assets/icon.svg "AppDir/usr/share/icons/hicolor/scalable/apps/${APP_ID}.svg"
 
 cat << EOF > "AppDir/${APP_ID}.desktop"
