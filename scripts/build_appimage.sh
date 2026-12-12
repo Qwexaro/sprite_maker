@@ -6,6 +6,7 @@ APP_ID="sprite-maker"
 BIN_NAME="sprite_maker"
 ARCH="x86_64"
 GH_USER="qwexaro"
+VERSION=$(grep -m1 "^version" Cargo.toml | cut -d '"' -f2)
 
 echo "1. Сборка релизного бинарника..."
 cargo build --release
@@ -79,10 +80,11 @@ Icon=${APP_ID}
 StartupWMClass=${APP_ID}
 Categories=Graphics;2DGraphics;
 Terminal=false
+X-AppImage-Version=${VERSION}
 EOF
 cp "AppDir/${APP_ID}.desktop" AppDir/usr/share/applications/
 
-cat << 'EOF' > "AppDir/usr/share/metainfo/io.github.qwexaro.sprite_maker.metainfo.xml"
+cat << EOF > "AppDir/usr/share/metainfo/io.github.qwexaro.sprite_maker.metainfo.xml"
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.github.qwexaro.sprite_maker</id>
@@ -98,6 +100,9 @@ cat << 'EOF' > "AppDir/usr/share/metainfo/io.github.qwexaro.sprite_maker.metainf
   </description>
   <launchable type="desktop-id">sprite-maker.desktop</launchable>
   <content_rating type="oars-1.1" />
+  <releases>
+    <release version="${VERSION}" date="2026-12-12" />
+  </releases>
   <url type="homepage">https://github.com</url>
 </component>
 EOF
