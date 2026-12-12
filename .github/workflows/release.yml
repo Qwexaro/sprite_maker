@@ -39,7 +39,13 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev python3
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev python3 librsvg2-bin
+
+      - name: Generate Windows icon
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          magick -background none assets/icon.svg -define icon:auto-resize=256,128,64,48,32,16 assets/icon.ico
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -65,12 +71,59 @@ jobs:
           cp README.md dist/
           tar -czvf ${{ matrix.asset_name }}.tar.gz -C dist .
 
-      - name: Package macOS archive
+      - name: Package macOS app bundle
         if: matrix.os == 'macos-latest'
         shell: bash
         run: |
+          APP_BUNDLE="dist/SpriteMaker.app"
+          mkdir -p "${APP_BUNDLE}/Contents/MacOS"
+          mkdir -p "${APP_BUNDLE}/Contents/Resources"
           mkdir -p dist/models
-          cp target/${{ matrix.target }}/release/sprite_maker dist/SpriteMaker
+
+          cp target/${{ matrix.target }}/release/sprite_maker "${APP_BUNDLE}/Contents/MacOS/SpriteMaker"
+          chmod +x "${APP_BUNDLE}/Contents/MacOS/SpriteMaker"
+
+          mkdir -p icon.iconset
+          qlmanage -t -s 1024 -o . assets/icon.svg
+          sips -z 16 16     icon.svg.png --out icon.iconset/icon_16x16.png
+          sips -z 32 32     icon.svg.png --out icon.iconset/icon_16x16@2x.png
+          sips -z 32 32     icon.svg.png --out icon.iconset/icon_32x32.png
+          sips -z 64 64     icon.svg.png --out icon.iconset/icon_32x32@2x.png
+          sips -z 128 128   icon.svg.png --out icon.iconset/icon_128x128.png
+          sips -z 256 256   icon.svg.png --out icon.iconset/icon_128x128@2x.png
+          sips -z 256 256   icon.svg.png --out icon.iconset/icon_256x256.png
+          sips -z 512 512   icon.svg.png --out icon.iconset/icon_256x256@2x.png
+          sips -z 512 512   icon.svg.png --out icon.iconset/icon_512x512.png
+          cp icon.svg.png icon.iconset/icon_512x512@2x.png
+          iconutil -c icns icon.iconset -o "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
+
+          cat << EOF > "${APP_BUNDLE}/Contents/Info.plist"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>SpriteMaker</string>
+            <key>CFBundleDisplayName</key>
+            <string>SpriteMaker</string>
+            <key>CFBundleIdentifier</key>
+            <string>io.github.qwexaro.sprite-maker</string>
+            <key>CFBundleVersion</key>
+            <string>${{ github.ref_name }}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${{ github.ref_name }}</string>
+            <key>CFBundleExecutable</key>
+            <string>SpriteMaker</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
           cp README.md dist/
           tar -czvf ${{ matrix.asset_name }}.tar.gz -C dist .
 
