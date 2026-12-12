@@ -90,8 +90,9 @@ if: matrix.archive == 'zip'
 shell: pwsh
 run: |
 New-Item -ItemType Directory -Force -Path dist\models | Out-Null
-Copy-Item target\${{ matrix.target }}elease\sprite_maker.exe dist\SpriteMaker.exe
-Copy-Item README.md distCompress-Archive -Path dist\* -DestinationPath ${{ matrix.asset_name }}.zip
+Copy-Item target\${{ matrix.target }}\release\sprite_maker.exe dist\SpriteMaker.exe
+Copy-Item README.md dist\
+          Compress-Archive -Path dist\* -DestinationPath ${{ matrix.asset_name }}.zip
 
 - name: Upload artifact to GitHub Release
 uses: softprops/action-gh-release@v2
