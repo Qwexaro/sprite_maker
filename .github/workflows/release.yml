@@ -28,10 +28,6 @@ jobs:
             target: aarch64-apple-darwin
             asset_name: SpriteMaker-macos-arm64
             archive: tar.gz
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            asset_name: SpriteMaker-macos-x86_64
-            archive: tar.gz
 
     steps:
       - name: Checkout repository
