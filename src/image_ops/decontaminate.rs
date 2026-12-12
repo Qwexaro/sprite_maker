@@ -2,13 +2,13 @@ use image::{Rgba, RgbaImage};
 
 pub fn remove_color_fringe(img: &mut RgbaImage, strength: f32) {
     let (w, h) = img.dimensions();
-    let snapshot = img.clone();
+    let alpha_map: Vec<u8> = img.pixels().map(|p| p[3]).collect();
     let radius: i32 = 3;
 
     for y in 0..h {
         for x in 0..w {
-            let px = snapshot.get_pixel(x, y);
-            let alpha = px[3];
+            let idx = (y * w + x) as usize;
+            let alpha = alpha_map[idx];
 
             if alpha == 0 || alpha == 255 {
                 continue;
@@ -21,8 +21,9 @@ pub fn remove_color_fringe(img: &mut RgbaImage, strength: f32) {
                     let nx = x as i32 + dx;
                     let ny = y as i32 + dy;
                     if nx >= 0 && nx < w as i32 && ny >= 0 && ny < h as i32 {
-                        let neighbor = snapshot.get_pixel(nx as u32, ny as u32);
-                        if neighbor[3] >= 240 {
+                        let n_idx = (ny as u32 * w + nx as u32) as usize;
+                        if alpha_map[n_idx] >= 240 {
+                            let neighbor = img.get_pixel(nx as u32, ny as u32);
                             let dist_sq = (dx * dx + dy * dy) as f32;
                             let weight = 1.0 / (1.0 + dist_sq);
                             sum_r += neighbor[0] as f32 * weight;
@@ -35,6 +36,7 @@ pub fn remove_color_fringe(img: &mut RgbaImage, strength: f32) {
             }
 
             if weight_sum > 0.0 {
+                let px = *img.get_pixel(x, y);
                 let clean_r = sum_r / weight_sum;
                 let clean_g = sum_g / weight_sum;
                 let clean_b = sum_b / weight_sum;

@@ -1,6 +1,6 @@
 use crate::domain::ProcessingSettings;
 use image::{DynamicImage, GrayImage, RgbaImage};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub enum WorkerCommand {
     LoadModel(PathBuf),
@@ -10,12 +10,12 @@ pub enum WorkerCommand {
     },
     RunSegmentation {
         job_id: u64,
-        image: DynamicImage,
+        image: Arc<DynamicImage>,
     },
     ApplyPostProcessing {
         job_id: u64,
-        image: DynamicImage,
-        mask: GrayImage,
+        image: Arc<DynamicImage>,
+        mask: Arc<GrayImage>,
         settings: ProcessingSettings,
     },
 }

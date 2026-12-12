@@ -1,12 +1,12 @@
 use image::{DynamicImage, GenericImageView, GrayImage};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub struct Project {
     pub source_path: Option<PathBuf>,
-    pub original: DynamicImage,
-    pub mask: GrayImage,
-    undo_stack: Vec<GrayImage>,
-    redo_stack: Vec<GrayImage>,
+    pub original: Arc<DynamicImage>,
+    pub mask: Arc<GrayImage>,
+    undo_stack: Vec<Arc<GrayImage>>,
+    redo_stack: Vec<Arc<GrayImage>>,
 }
 
 impl Project {
@@ -15,29 +15,22 @@ impl Project {
         let empty_mask = GrayImage::from_pixel(w, h, image::Luma([255]));
         Self {
             source_path,
-            original,
-            mask: empty_mask,
+            original: Arc::new(original),
+            mask: Arc::new(empty_mask),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         }
     }
 
-    pub fn set_mask(&mut self, new_mask: GrayImage) {
-        self.push_undo();
-        self.mask = new_mask;
-    }
-
-    pub fn push_undo(&mut self) {
-        if self.undo_stack.len() >= 20 {
-            self.undo_stack.remove(0);
-        }
-        self.undo_stack.push(self.mask.clone());
+    pub fn set_initial_mask(&mut self, new_mask: GrayImage) {
+        self.mask = Arc::new(new_mask);
+        self.undo_stack.clear();
         self.redo_stack.clear();
     }
 
     pub fn undo(&mut self) -> bool {
         if let Some(prev) = self.undo_stack.pop() {
-            self.redo_stack.push(self.mask.clone());
+            self.redo_stack.push(Arc::clone(&self.mask));
             self.mask = prev;
             true
         } else {
@@ -47,7 +40,7 @@ impl Project {
 
     pub fn redo(&mut self) -> bool {
         if let Some(next) = self.redo_stack.pop() {
-            self.undo_stack.push(self.mask.clone());
+            self.undo_stack.push(Arc::clone(&self.mask));
             self.mask = next;
             true
         } else {

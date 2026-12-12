@@ -4,7 +4,7 @@ use crate::{
         canvas::CanvasState,
         sidebar::show_settings_panel,
         theme::AppTheme,
-        toolbar::{show_toolbar, ToolbarAction},
+        toolbar::{ToolbarAction, show_toolbar},
     },
     worker::{
         protocol::{WorkerCommand, WorkerEvent},
@@ -77,12 +77,25 @@ impl SpriteCutterApp {
 
     fn start_segmentation(&mut self, source_path: Option<PathBuf>, img: DynamicImage) {
         let job_id = self.next_job_id();
+
         self.is_busy = true;
+
         self.status_message = "Удаление фона нейросетью...".into();
-        self.project = Some(Project::new(source_path, img.clone()));
-        let _ = self
-            .cmd_tx
-            .send(WorkerCommand::RunSegmentation { job_id, image: img });
+
+        self.canvas.texture = None;
+
+        self.latest_sprite = None;
+
+        let proj = Project::new(source_path, img);
+
+        let img_arc = std::sync::Arc::clone(&proj.original);
+
+        self.project = Some(proj);
+
+        let _ = self.cmd_tx.send(WorkerCommand::RunSegmentation {
+            job_id,
+            image: img_arc,
+        });
     }
 
     fn open_image_file(&mut self, path: PathBuf) {
@@ -127,12 +140,13 @@ impl SpriteCutterApp {
         if self.project.is_none() {
             return;
         }
+
         let job_id = self.next_job_id();
         if let Some(proj) = &self.project {
             let _ = self.cmd_tx.send(WorkerCommand::ApplyPostProcessing {
                 job_id,
-                image: proj.original.clone(),
-                mask: proj.mask.clone(),
+                image: std::sync::Arc::clone(&proj.original),
+                mask: std::sync::Arc::clone(&proj.mask),
                 settings: self.settings.clone(),
             });
         }
@@ -168,11 +182,12 @@ impl SpriteCutterApp {
                 WorkerEvent::SegmentationDone { job_id, raw_mask } => {
                     if job_id == self.job_counter {
                         if let Some(proj) = &mut self.project {
-                            proj.set_mask(raw_mask);
+                            proj.set_initial_mask(raw_mask);
                         }
                         self.trigger_post_processing();
                     }
                 }
+
                 WorkerEvent::SpriteReady { job_id, sprite } => {
                     if job_id == self.job_counter {
                         self.is_busy = false;
