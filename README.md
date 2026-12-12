@@ -28,7 +28,7 @@
 
 ### 1. Готовые сборки (GitHub Releases)
 
-Перейдите в раздел **[Releases](https://github.com)** и скачайте сборку для вашей ОС:
+Перейдите в раздел **[Releases](https://github.com/Qwexaro/sprite_maker/releases/)** и скачайте сборку для вашей ОС:
 
 #### Linux (AppImage, рекомендуется)
 
