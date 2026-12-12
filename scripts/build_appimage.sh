@@ -82,7 +82,7 @@ Terminal=false
 EOF
 cp "AppDir/${APP_ID}.desktop" AppDir/usr/share/applications/
 
-cat << 'EOF' > "AppDir/usr/share/metainfo/${APP_ID}.appdata.xml"
+cat << 'EOF' > "AppDir/usr/share/metainfo/io.github.qwexaro.sprite_maker.metainfo.xml"
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.github.qwexaro.sprite_maker</id>
@@ -91,12 +91,13 @@ cat << 'EOF' > "AppDir/usr/share/metainfo/${APP_ID}.appdata.xml"
   <developer id="io.github.qwexaro">
     <name>Qwexaro</name>
   </developer>
-  <metadata_license>Unlicense</metadata_license>
+  <metadata_license>CC0-1.0</metadata_license>
   <project_license>Unlicense</project_license>
   <description>
     <p>Fast desktop AI background remover and transparent PNG sprite generator written in Rust.</p>
   </description>
   <launchable type="desktop-id">sprite-maker.desktop</launchable>
+  <content_rating type="oars-1.1" />
   <url type="homepage">https://github.com</url>
 </component>
 EOF
