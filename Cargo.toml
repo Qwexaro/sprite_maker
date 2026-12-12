@@ -6,9 +6,10 @@ edition = "2021"
 [dependencies]
 eframe = "0.29"
 egui = "0.29"
-egui_extras = { version = "0.29", features = ["image"] }
 image = "0.25"
 ort = { version = "2.0.0-rc.9", features = ["ndarray"] }
-ndarray = "0.16"
+ndarray = "0.17"
 rfd = "0.15"
 anyhow = "1.0"
+crossbeam-channel = "0.5.17"
+env_logger = "0.11.13"

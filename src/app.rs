@@ -1,0 +1,231 @@
+use crate::{
+    domain::{ProcessingSettings, Project},
+    ui::{
+        canvas::CanvasState,
+        sidebar::show_sidebar,
+        toolbar::{show_toolbar, ToolbarAction},
+    },
+    worker::{
+        protocol::{WorkerCommand, WorkerEvent},
+        spawn_worker,
+    },
+};
+use crossbeam_channel::{Receiver, Sender};
+use egui::{CentralPanel, SidePanel, TopBottomPanel};
+use image::RgbaImage;
+use std::path::PathBuf;
+
+pub struct SpriteCutterApp {
+    cmd_tx: Sender<WorkerCommand>,
+    evt_rx: Receiver<WorkerEvent>,
+    project: Option<Project>,
+    settings: ProcessingSettings,
+    canvas: CanvasState,
+    latest_sprite: Option<RgbaImage>,
+    job_counter: u64,
+    is_busy: bool,
+    status_message: String,
+}
+
+impl SpriteCutterApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let (cmd_tx, evt_rx) = spawn_worker(cc.egui_ctx.clone());
+
+        let default_model = PathBuf::from("models/rmbg-1.4.onnx");
+        let status_message = if default_model.exists() {
+            let _ = cmd_tx.send(WorkerCommand::LoadModel(default_model));
+            "Загрузка models/rmbg-1.4.onnx...".to_string()
+        } else {
+            "Модель не найдена. Укажите путь к .onnx файлу.".to_string()
+        };
+
+        Self {
+            cmd_tx,
+            evt_rx,
+            project: None,
+            settings: ProcessingSettings::default(),
+            canvas: CanvasState::default(),
+            latest_sprite: None,
+            job_counter: 0,
+            is_busy: false,
+            status_message,
+        }
+    }
+
+    fn next_job_id(&mut self) -> u64 {
+        self.job_counter += 1;
+        self.job_counter
+    }
+
+    fn open_image_file(&mut self, path: PathBuf) {
+        match image::open(&path) {
+            Ok(img) => {
+                let job_id = self.next_job_id();
+                self.is_busy = true;
+                self.status_message = "Удаление фона нейросетью...".into();
+                self.project = Some(Project::new(Some(path), img.clone()));
+                let _ = self
+                    .cmd_tx
+                    .send(WorkerCommand::RunSegmentation { job_id, image: img });
+            }
+            Err(e) => {
+                self.status_message = format!("Ошибка открытия фото: {e}");
+            }
+        }
+    }
+
+    fn trigger_post_processing(&mut self) {
+        if self.project.is_none() {
+            return;
+        }
+        let job_id = self.next_job_id();
+        if let Some(proj) = &self.project {
+            let _ = self.cmd_tx.send(WorkerCommand::ApplyPostProcessing {
+                job_id,
+                image: proj.original.clone(),
+                mask: proj.mask.clone(),
+                settings: self.settings.clone(),
+            });
+        }
+    }
+
+    fn suggested_export_name(&self) -> String {
+        self.project
+            .as_ref()
+            .and_then(|p| p.source_path.as_ref())
+            .and_then(|p| p.file_stem())
+            .and_then(|s| s.to_str())
+            .map(|stem| format!("{stem}_sprite.png"))
+            .unwrap_or_else(|| "sprite.png".to_string())
+    }
+
+    fn poll_worker_events(&mut self, ctx: &egui::Context) {
+        while let Ok(event) = self.evt_rx.try_recv() {
+            match event {
+                WorkerEvent::ModelReady => {
+                    self.status_message = "Модель готова к работе".into();
+                }
+                WorkerEvent::ModelError(err) => {
+                    self.is_busy = false;
+                    self.status_message = format!("Ошибка модели: {err}");
+                }
+                WorkerEvent::SegmentationDone { job_id, raw_mask } => {
+                    if job_id == self.job_counter {
+                        if let Some(proj) = &mut self.project {
+                            proj.set_mask(raw_mask);
+                        }
+                        self.trigger_post_processing();
+                    }
+                }
+                WorkerEvent::SpriteReady { job_id, sprite } => {
+                    if job_id == self.job_counter {
+                        self.is_busy = false;
+                        self.status_message = "Готово".into();
+                        self.canvas.update_texture(ctx, &sprite);
+                        self.latest_sprite = Some(sprite);
+                    }
+                }
+                WorkerEvent::ProcessingError(err) => {
+                    self.is_busy = false;
+                    self.status_message = err;
+                }
+            }
+        }
+    }
+}
+
+impl eframe::App for SpriteCutterApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_worker_events(ctx);
+
+        if let Some(dropped_path) =
+            ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
+        {
+            self.open_image_file(dropped_path);
+        }
+
+        let (can_undo, can_redo) = self
+            .project
+            .as_ref()
+            .map(|p| (p.can_undo(), p.can_redo()))
+            .unwrap_or((false, false));
+
+        TopBottomPanel::top("toolbar").show(ctx, |ui| {
+            match show_toolbar(
+                ui,
+                self.latest_sprite.is_some(),
+                self.is_busy,
+                can_undo,
+                can_redo,
+            ) {
+                ToolbarAction::OpenImage => {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Изображения", &["png", "jpg", "jpeg", "webp"])
+                        .pick_file()
+                    {
+                        self.open_image_file(path);
+                    }
+                }
+                ToolbarAction::LoadModel => {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("ONNX Model", &["onnx"])
+                        .pick_file()
+                    {
+                        self.status_message = "Загрузка модели...".into();
+                        let _ = self.cmd_tx.send(WorkerCommand::LoadModel(path));
+                    }
+                }
+                ToolbarAction::Undo => {
+                    if let Some(proj) = &mut self.project {
+                        if proj.undo() {
+                            self.trigger_post_processing();
+                        }
+                    }
+                }
+                ToolbarAction::Redo => {
+                    if let Some(proj) = &mut self.project {
+                        if proj.redo() {
+                            self.trigger_post_processing();
+                        }
+                    }
+                }
+                ToolbarAction::SaveSprite => {
+                    if let Some(sprite) = &self.latest_sprite {
+                        let default_name = self.suggested_export_name();
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_file_name(&default_name)
+                            .add_filter("PNG Image", &["png"])
+                            .save_file()
+                        {
+                            if let Err(e) = sprite.save(&path) {
+                                self.status_message = format!("Ошибка сохранения: {e}");
+                            } else {
+                                self.status_message = "Спрайт успешно сохранен!".into();
+                            }
+                        }
+                    }
+                }
+                ToolbarAction::ResetView => self.canvas.reset_view(),
+                ToolbarAction::None => {}
+            }
+        });
+
+        SidePanel::right("settings_panel")
+            .resizable(false)
+            .default_width(260.0)
+            .show(ctx, |ui| {
+                if show_sidebar(
+                    ui,
+                    &mut self.settings,
+                    self.canvas.sprite_size,
+                    &self.status_message,
+                ) {
+                    self.trigger_post_processing();
+                }
+            });
+
+        CentralPanel::default().show(ctx, |ui| {
+            self.canvas.show(ui);
+        });
+    }
+}
